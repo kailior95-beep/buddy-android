@@ -1,0 +1,41 @@
+name: Build Buddy Studio APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'studio/**'
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Apply Studio edition
+        run: python3 studio/apply.py
+      - name: Prepare Android SDK
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'ndk;27.2.12479018' >/dev/null
+      - name: Build native libraries
+        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash native/build.sh
+      - name: Build signed debug APK
+        run: bash gradlew --no-daemon assembleFdroidDebug
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/fdroid/debug/*.apk dist/Buddy-Studio.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify --verbose dist/Buddy-Studio.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Buddy-Studio-APK
+          path: dist/Buddy-Studio.apk
+          if-no-files-found: error
